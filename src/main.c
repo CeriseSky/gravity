@@ -71,14 +71,6 @@ typedef struct {
 
 // returns distance ray travelled if hit, -1.0 otherwise
 double ray_sphere(const ray_t *ray, sphere_t *sphere) {
-  //double a = vec3_dot(&ray->direction, &ray->direction);
-  //double h = -vec3_dot(&ray->direction, &sphere->origin);
-  /*
-  double c = //vec3_dot(&sphere->origin, &sphere->origin) -
-             -2.0*vec3_dot(&ray->origin, &sphere->origin) +
-             vec3_dot(&ray->origin, &ray->origin)
-             -sphere->radius*sphere->radius;
-  */
   double a = vec3_dot(&ray->direction, &ray->direction);
   double h = vec3_dot(&ray->direction, &ray->origin) -
              vec3_dot(&ray->direction, &sphere->origin);
@@ -93,15 +85,16 @@ double ray_sphere(const ray_t *ray, sphere_t *sphere) {
   return (-h - sqrt(discriminant))/a;
 }
 
-void illuminate(vec3 *restrict output, vec3 *x, vec3 *lightLocation,
-                vec3 *normal) {
-  //vec3 lightColour = {{1.0, 1.0, 1.0}};
-  //memcpy(output, &lightColour, sizeof(vec3));
-  output->col.r = normal->raw[0];
-  output->col.g = normal->raw[1];
-  output->col.b = normal->raw[2];
-  vec3_mul(output, output, 0.5);
-  vec3_offset(output, output, 0.5);
+void illuminate(vec3 *restrict output, const vec3 *x, const vec3 *lightLocation,
+                const vec3 *normal) {
+  vec3 lightColour = {{1.0, 1.0, 1.0}};
+  memcpy(output, &lightColour, sizeof(vec3));
+
+  vec3 Wi;
+  vec3_sub(&Wi, lightLocation, x);
+  vec3_normalise(&Wi, &Wi);
+
+  vec3_mul(output, output, vec3_dot(normal, &Wi));
 }
 
 // output is the colour of the pixel where each component
@@ -132,7 +125,7 @@ void render(size_t x, size_t y, vec3 *output) {
     .radius = 2.0,
   };
 
-  vec3 lightLocation = {{0.0, 2.0, 0.0}};
+  vec3 lightLocation = {{-3.0, 3.0, 2.0}};
 
   double t = ray_sphere(&ray, &sphere);
   vec3 p;
@@ -290,7 +283,7 @@ static void draw_frame(wayland_state *state) {
       uint8_t b = colour.col.b >= 1.0 ? 255 : colour.col.b < 0 ? 0 :
         (uint8_t)(256.0 * pow(colour.col.b, srgb2rgb_power));
 
-      (*(PixelBuffer *)pool_data)[height - y][x] =
+      (*(PixelBuffer *)pool_data)[height - y - 1][x] =
         0xff000000 | (r << 16) | (g << 8) | b;
     }
   wl_surface_attach(state->surface, buffer, 0, 0);
