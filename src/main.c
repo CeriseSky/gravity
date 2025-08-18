@@ -43,6 +43,22 @@ void vec3_add(vec3 *result, const vec3 *a, const vec3 *b) {
     result->raw[i] = a->raw[i] + b->raw[i];
 }
 
+void vec3_sub(vec3 *result, const vec3 *a, const vec3 *b) {
+  for(size_t i = 0; i < 3; i++)
+    result->raw[i] = a->raw[i] - b->raw[i];
+}
+
+void vec3_normalise(vec3 *result, const vec3 *a) {
+  double length = sqrt(vec3_dot(a, a));
+  for(size_t i = 0; i < 3; i++)
+    result->raw[i] = a->raw[i] / length;
+}
+
+void vec3_offset(vec3 *result, const vec3 *a, double offset) {
+  for(size_t i = 0; i < 3; i++)
+    result->raw[i] = a->raw[i] + offset;
+}
+
 typedef struct {
   vec3 origin;
   vec3 direction;
@@ -77,9 +93,15 @@ double ray_sphere(const ray_t *ray, sphere_t *sphere) {
   return (-h - sqrt(discriminant))/a;
 }
 
-void illuminate(vec3 *restrict output, vec3 *x, vec3 *lightLocation) {
-  vec3 lightColour = {{1.0, 1.0, 1.0}};
-  memcpy(output, &lightColour, sizeof(vec3));
+void illuminate(vec3 *restrict output, vec3 *x, vec3 *lightLocation,
+                vec3 *normal) {
+  //vec3 lightColour = {{1.0, 1.0, 1.0}};
+  //memcpy(output, &lightColour, sizeof(vec3));
+  output->col.r = normal->raw[0];
+  output->col.g = normal->raw[1];
+  output->col.b = normal->raw[2];
+  vec3_mul(output, output, 0.5);
+  vec3_offset(output, output, 0.5);
 }
 
 // output is the colour of the pixel where each component
@@ -96,7 +118,7 @@ void render(size_t x, size_t y, vec3 *output) {
   constexpr double viewportWidth = viewportHeight *
     (double)width/(double)height;
 
-  double cameraZ = -viewportWidth / tan(fov/2);
+  double cameraZ = viewportWidth / tan(fov/2);
 
   ray_t ray = {};
   ray.origin.raw[0] = (double)offsetX / (double)width * viewportWidth;
@@ -106,7 +128,7 @@ void render(size_t x, size_t y, vec3 *output) {
   ray.direction.raw[2] -= cameraZ;
 
   sphere_t sphere = {
-    .origin = {{-1.0, 0.0, 4.0}},
+    .origin = {{0.0, 0.0, -4.0}},
     .radius = 2.0,
   };
 
@@ -117,8 +139,12 @@ void render(size_t x, size_t y, vec3 *output) {
   vec3_mul(&p, &ray.direction, t);
   vec3_add(&p, &p, &ray.origin);
 
+  vec3 n;
+  vec3_sub(&n, &p, &sphere.origin);
+  vec3_normalise(&n, &n);
+
   if(t >= 0) {
-    illuminate(output, &p, &lightLocation);
+    illuminate(output, &p, &lightLocation, &n);
   } else
     memset(output, 0, sizeof(vec3));
 }
@@ -264,7 +290,8 @@ static void draw_frame(wayland_state *state) {
       uint8_t b = colour.col.b >= 1.0 ? 255 : colour.col.b < 0 ? 0 :
         (uint8_t)(256.0 * pow(colour.col.b, srgb2rgb_power));
 
-      (*(PixelBuffer *)pool_data)[y][x] = 0xff000000 | (r << 16) | (g << 8) | b;
+      (*(PixelBuffer *)pool_data)[height - y][x] =
+        0xff000000 | (r << 16) | (g << 8) | b;
     }
   wl_surface_attach(state->surface, buffer, 0, 0);
   wl_surface_damage(state->surface, 0, 0, UINT32_MAX, UINT32_MAX);
