@@ -9,11 +9,12 @@
 #include <fcntl.h>
 #include <xdg-shell.h>
 #include <math.h>
+#include <sys/time.h>
 
 #define E_FATAL "[FATAL] - "
 
-constexpr size_t width = 640;
-constexpr size_t height = 480;
+constexpr size_t height = 200;
+constexpr size_t width = 320;
 
 typedef union {
   double raw[3];
@@ -24,10 +25,33 @@ typedef union {
   } __attribute__((packed)) col;
 } vec3;
 
-static void render(size_t x, size_t y, vec3 *output) {
+// output is the colour of the pixel where each component
+// is 0.0 for no activation, and 1.0 for full brightness
+void render(size_t x, size_t y, vec3 *output) {
+  //vec3 cameraLocation = {{0.0, 0.0, 0.0}};
+
   output->col.r = (double)x/(double)width;
   output->col.g = (double)y/(double)height;
   output->col.b = 1.0;
+}
+
+double get_dt(void) {
+  static bool firstCall = true;
+  static size_t lastTime = 0;
+
+  struct timeval timeofday;
+  gettimeofday(&timeofday, nullptr);
+  constexpr size_t microsecondsPerSecond = 1'000'000;
+  size_t thisTime = timeofday.tv_sec*microsecondsPerSecond + timeofday.tv_usec;
+  double dt = (double)(thisTime - lastTime) / (double)microsecondsPerSecond;
+  lastTime = thisTime;
+
+  if(firstCall) {
+    firstCall = false;
+    return 0.0;
+  }
+
+  return dt;
 }
 
 static void randname(char *buffer, size_t length) {
@@ -123,10 +147,7 @@ static const struct wl_buffer_listener buffer_listener = {
   .release = buffer_release,
 };
 
-static void xdg_surface_configure(void * data, struct xdg_surface *self,
-                                  uint32_t serial) {
-  wayland_state *state = data;
-
+static void draw_frame(wayland_state *state) {
   typedef uint32_t pixel;
   constexpr size_t shm_pool_size = width * height * sizeof(pixel);
 
@@ -163,7 +184,11 @@ static void xdg_surface_configure(void * data, struct xdg_surface *self,
 
   munmap(pool_data, shm_pool_size);
   wl_buffer_add_listener(buffer, &buffer_listener, nullptr);
+}
 
+static void xdg_surface_configure(void * data, struct xdg_surface *self,
+                                  uint32_t serial) {
+  draw_frame(data);
   xdg_surface_ack_configure(self, serial);
 }
 static const struct xdg_surface_listener xdg_surface_listener = {
@@ -232,10 +257,25 @@ int main() {
   xdg_toplevel_set_title(state.toplevel, "Ray tracing\n");
   xdg_toplevel_set_min_size(state.toplevel, width, height);
   xdg_toplevel_set_max_size(state.toplevel, width, height);
-  wl_surface_commit(state.surface);
 
+  // initialise first time point to be this moment
+  double dt = get_dt();
+
+  double pollTime = 0.0, pollTimeLimit = 2.0;
+  size_t numFrames = 0;
   while(wl_display_roundtrip(display) != -1 &&
         state.running) {
+    draw_frame(&state);
+
+    pollTime += dt;
+    if(pollTime >= pollTimeLimit) {
+      fprintf(stderr, "Avg. Frametime: %.2fms (%.0ffps)\n",
+              1000.0 * pollTime/(double)numFrames, (double)numFrames/pollTime);
+      pollTime -= pollTimeLimit;
+      numFrames = 0.0;
+    }
+    numFrames++;
+    dt = get_dt();
   }
 
   wl_surface_destroy(state.surface);
