@@ -13,8 +13,8 @@
 
 #define E_FATAL "[FATAL] - "
 
-constexpr size_t height = 200;
-constexpr size_t width = 320;
+constexpr size_t width = 640;
+constexpr size_t height = 480;
 
 typedef union {
   double raw[3];
@@ -25,14 +25,102 @@ typedef union {
   } __attribute__((packed)) col;
 } vec3;
 
+double vec3_dot(const vec3 *a, const vec3 *b) {
+  double sum = 0.0;
+  for(size_t i = 0; i < 3; i++)
+    sum += a->raw[i] * b->raw[i];
+
+  return sum;
+}
+
+void vec3_mul(vec3 *result, const vec3 *a, double factor) {
+  for(size_t i = 0; i < 3; i++)
+    result->raw[i] = a->raw[i] * factor;
+}
+
+void vec3_add(vec3 *result, const vec3 *a, const vec3 *b) {
+  for(size_t i = 0; i < 3; i++)
+    result->raw[i] = a->raw[i] + b->raw[i];
+}
+
+typedef struct {
+  vec3 origin;
+  vec3 direction;
+} ray_t;
+
+typedef struct {
+  vec3 origin;
+  double radius;
+} sphere_t;
+
+// returns distance ray travelled if hit, -1.0 otherwise
+double ray_sphere(const ray_t *ray, sphere_t *sphere) {
+  //double a = vec3_dot(&ray->direction, &ray->direction);
+  //double h = -vec3_dot(&ray->direction, &sphere->origin);
+  /*
+  double c = //vec3_dot(&sphere->origin, &sphere->origin) -
+             -2.0*vec3_dot(&ray->origin, &sphere->origin) +
+             vec3_dot(&ray->origin, &ray->origin)
+             -sphere->radius*sphere->radius;
+  */
+  double a = vec3_dot(&ray->direction, &ray->direction);
+  double h = vec3_dot(&ray->direction, &ray->origin) -
+             vec3_dot(&ray->direction, &sphere->origin);
+  double c = vec3_dot(&ray->origin, &ray->origin)
+             +vec3_dot(&sphere->origin, &sphere->origin)
+             -2*vec3_dot(&ray->origin, &sphere->origin)
+             -sphere->radius*sphere->radius;
+
+  double discriminant = h*h - a*c;
+  if(discriminant < 0)
+    return -1.0;
+  return (-h - sqrt(discriminant))/a;
+}
+
+void illuminate(vec3 *restrict output, vec3 *x, vec3 *lightLocation) {
+  vec3 lightColour = {{1.0, 1.0, 1.0}};
+  memcpy(output, &lightColour, sizeof(vec3));
+}
+
 // output is the colour of the pixel where each component
 // is 0.0 for no activation, and 1.0 for full brightness
 void render(size_t x, size_t y, vec3 *output) {
-  //vec3 cameraLocation = {{0.0, 0.0, 0.0}};
+  int offsetX = 2 * (x - width/2);
+  int offsetY = 2 * (y - height/2);
 
-  output->col.r = (double)x/(double)width;
-  output->col.g = (double)y/(double)height;
-  output->col.b = 1.0;
+  // like a "radius" of the view plane
+  // (i.e. the distance from the centre the the middle of an edge)
+  constexpr double fov = M_PI/2.0;
+
+  constexpr double viewportHeight = 0.5;
+  constexpr double viewportWidth = viewportHeight *
+    (double)width/(double)height;
+
+  double cameraZ = -viewportWidth / tan(fov/2);
+
+  ray_t ray = {};
+  ray.origin.raw[0] = (double)offsetX / (double)width * viewportWidth;
+  ray.origin.raw[1] = (double)offsetY / (double)height * viewportHeight;
+
+  memcpy(&ray.direction, &ray.origin, sizeof(vec3));
+  ray.direction.raw[2] -= cameraZ;
+
+  sphere_t sphere = {
+    .origin = {{-1.0, 0.0, 4.0}},
+    .radius = 2.0,
+  };
+
+  vec3 lightLocation = {{0.0, 2.0, 0.0}};
+
+  double t = ray_sphere(&ray, &sphere);
+  vec3 p;
+  vec3_mul(&p, &ray.direction, t);
+  vec3_add(&p, &p, &ray.origin);
+
+  if(t >= 0) {
+    illuminate(output, &p, &lightLocation);
+  } else
+    memset(output, 0, sizeof(vec3));
 }
 
 double get_dt(void) {
@@ -169,11 +257,11 @@ static void draw_frame(wayland_state *state) {
       vec3 colour;
       render(x, y, &colour);
       constexpr double srgb2rgb_power = 1.0/2.2;
-      uint8_t r = colour.col.r >= 1.0 ? 255 :
+      uint8_t r = colour.col.r >= 1.0 ? 255 : colour.col.r < 0 ? 0 :
         (uint8_t)(256.0 * pow(colour.col.r, srgb2rgb_power));
-      uint8_t g = colour.col.g >= 1.0 ? 255 :
+      uint8_t g = colour.col.g >= 1.0 ? 255 : colour.col.g < 0 ? 0 :
         (uint8_t)(256.0 * pow(colour.col.g, srgb2rgb_power));
-      uint8_t b = colour.col.b >= 1.0 ? 255 :
+      uint8_t b = colour.col.b >= 1.0 ? 255 : colour.col.b < 0 ? 0 :
         (uint8_t)(256.0 * pow(colour.col.b, srgb2rgb_power));
 
       (*(PixelBuffer *)pool_data)[y][x] = 0xff000000 | (r << 16) | (g << 8) | b;
