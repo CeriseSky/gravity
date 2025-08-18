@@ -13,8 +13,11 @@
 
 #define E_FATAL "[FATAL] - "
 
-constexpr size_t width = 640;
-constexpr size_t height = 480;
+constexpr size_t width = 500;
+constexpr size_t height = 500;
+
+constexpr size_t ray_maxDepth = 3;
+constexpr size_t raysPerBounce = 5;
 
 typedef union {
   double raw[3];
@@ -59,15 +62,32 @@ void vec3_offset(vec3 *result, const vec3 *a, double offset) {
     result->raw[i] = a->raw[i] + offset;
 }
 
+void vec3_mul3(vec3 *result, const vec3 *a, const vec3 *b) {
+  for(size_t i = 0; i < 3; i++)
+    result->raw[i] = a->raw[i] * b->raw[i];
+}
+
 typedef struct {
   vec3 origin;
   vec3 direction;
 } ray_t;
 
 typedef struct {
+  double brightness;
+  vec3 colour;
+} material_t;
+
+typedef struct {
   vec3 origin;
   double radius;
+  material_t material;
 } sphere_t;
+
+typedef struct {
+  vec3 origin;
+  vec3 normal;
+  material_t material;
+} plane_t;
 
 // returns distance ray travelled if hit, -1.0 otherwise
 double ray_sphere(const ray_t *ray, sphere_t *sphere) {
@@ -85,16 +105,186 @@ double ray_sphere(const ray_t *ray, sphere_t *sphere) {
   return (-h - sqrt(discriminant))/a;
 }
 
-void illuminate(vec3 *restrict output, const vec3 *x, const vec3 *lightLocation,
-                const vec3 *normal) {
-  vec3 lightColour = {{1.0, 1.0, 1.0}};
-  memcpy(output, &lightColour, sizeof(vec3));
+double ray_plane(const ray_t *ray, plane_t *plane) {
+  if(vec3_dot(&ray->direction, &plane->normal) > 0)
+    return -1.0;
 
-  vec3 Wi;
-  vec3_sub(&Wi, lightLocation, x);
-  vec3_normalise(&Wi, &Wi);
+  double d = vec3_dot(&plane->normal, &plane->origin);
+  return (d - vec3_dot(&ray->origin, &plane->normal))/
+         vec3_dot(&ray->direction, &plane->normal);
+}
 
-  vec3_mul(output, output, vec3_dot(normal, &Wi));
+sphere_t spheres[] = {
+  {
+    .origin = {{3.0, 0.0, -4.0}},
+    .radius = 1.0,
+    .material = {
+      .colour = {{1.0, 1.0, 1.0}},
+    },
+  },
+  {
+    .origin = {{-3.0, 0.0, -4.0}},
+    .radius = 1.0,
+    .material = {
+      .colour = {{1.0, 0.0, 0.0}},
+    }
+  },
+  {
+    .origin = {{0.0, 2.0, -4.0}},
+    .radius = 1.3,
+    .material = {
+      .colour = {{1.0, 1.0, 1.0}},
+      .brightness = 0.1,
+    },
+  },
+};
+constexpr size_t numSpheres = sizeof(spheres) / sizeof(sphere_t);
+
+plane_t planes[] = {
+  {
+    .origin = {{0.0, -5.0, 0.0}},
+    .normal = {{0.0, 1.0, 0.0}},
+    .material = {
+      .colour = {{1.0, 1.0, 1.0}},
+    }
+  },
+  {
+    .origin = {{0.0, 0.0, -10.0}},
+    .normal = {{0.0, 0.0, 1.0}},
+    .material = {
+      .colour = {{1.0, 1.0, 1.0}},
+    }
+  },
+  {
+    .origin = {{-5.0, 0.0, 0.0}},
+    .normal = {{1.0, 0.0, 0.0}},
+    .material = {
+      .colour = {{0.625, 0.1875, 0.1875}},
+    }
+  },
+  {
+    .origin = {{5.0, 0.0, 0.0}},
+    .normal = {{-1.0, 0.0, 0.0}},
+    .material = {
+      .colour = {{0.1875, 0.625, 0.1875}},
+    }
+  },
+  {
+    .origin = {{0.0, 5.0, 0.0}},
+    .normal = {{0.0, -1.0, 0.0}},
+    .material = {
+      .colour = {{1.0, 1.0, 1.0}},
+    },
+  },
+  {
+    .origin = {{0.0, 0.0, 5.0}},
+    .normal = {{0.0, 0.0, 1.0}},
+    .material = {
+      .colour = {{1.0, 1.0, 1.0}},
+    }
+  }
+};
+constexpr size_t numPlanes = sizeof(planes) / sizeof(plane_t);
+
+typedef enum {
+  T_SPHERE,
+  T_PLANE,
+} object_type;
+
+// returns -1.0 if the ray didn't hit anything
+double ray_hit(const ray_t *ray, vec3 *normalOut, vec3 *xOut,
+               material_t **materialOut) {
+  double t = -1.0;
+  size_t closest_index;
+  object_type closest_type;
+  for(size_t i = 0; i < numSpheres; i++) {
+    double t_i = ray_sphere(ray, &spheres[i]);
+    if((t_i < t || t < 0) && t_i >= 0) {
+      t = t_i;
+      closest_index = i;
+      closest_type = T_SPHERE;
+    }
+  }
+
+  for(size_t i = 0; i < numPlanes; i++) {
+    double t_i = ray_plane(ray, &planes[i]);
+    if((t_i < t || t < 0) && t_i >= 0) {
+      t = t_i;
+      closest_index = i;
+      closest_type = T_PLANE;
+    }
+  }
+
+  if(t < 0.0)
+    return -1.0;
+
+  vec3_mul(xOut, &ray->direction, t);
+  vec3_add(xOut, xOut, &ray->origin);
+
+  switch(closest_type) {
+    case T_SPHERE:
+      vec3_sub(normalOut, xOut, &spheres[closest_index].origin);
+      vec3_normalise(normalOut, normalOut);
+      *materialOut = &spheres[closest_index].material;
+      break;
+    case T_PLANE:
+      memcpy(normalOut, &planes[closest_index].normal, sizeof(vec3));
+      *materialOut = &planes[closest_index].material;
+      break;
+    default:
+      return -1.0;
+  }
+
+  return t;
+}
+
+// returns 0.0 <= x < 1.0
+double frand() {
+  static double seed = 0.523;
+  seed = sin(seed) * 43758.5453;
+  return fmod(seed, 1.0);
+}
+
+void illuminate(vec3 *restrict output, const vec3 *x,
+                const vec3 *normal, size_t depth) {
+  //static vec3 lightColour = {{1.0, 1.0, 1.0}};
+  memset(output, 0, sizeof(vec3));
+
+  if(depth == 0)
+    return;
+
+  ray_t ray = {};
+  memcpy(&ray.origin, x, sizeof(vec3));
+
+  vec3 p, n;
+  material_t *material;
+  for(size_t i = 0; i < raysPerBounce; i++) {
+    ray_t new_ray;
+    memcpy(&new_ray, &ray, sizeof(ray_t));
+
+    new_ray.direction.raw[0] = (frand() - 0.5) * 2;
+    new_ray.direction.raw[1] = (frand() - 0.5) * 2;
+    new_ray.direction.raw[2] = (frand() - 0.5) * 2;
+
+    double t = ray_hit(&new_ray, &n, &p, &material);
+    if(t >= 0) {
+      if(material->brightness > 0) {
+        memset(output, 0, sizeof(vec3));
+        vec3_offset(output, output, material->brightness);
+        vec3_mul3(output, output, &material->colour);
+        return;
+      }
+
+      vec3 contribution;
+      illuminate(&contribution, &p, &n, depth - 1);
+
+      vec3_offset(&contribution, &contribution, material->brightness);
+      vec3_mul3(&contribution, &material->colour, &contribution);
+
+      vec3_add(output, output, &contribution);
+    }
+  }
+
 }
 
 // output is the colour of the pixel where each component
@@ -113,33 +303,34 @@ void render(size_t x, size_t y, vec3 *output) {
 
   double cameraZ = viewportWidth / tan(fov/2);
 
+  constexpr double pixelSizeX = 1.0 / (double)width * viewportWidth;
+  constexpr double pixelSizeY = 1.0 / (double)height * viewportHeight;
+
   ray_t ray = {};
-  ray.origin.raw[0] = (double)offsetX / (double)width * viewportWidth;
-  ray.origin.raw[1] = (double)offsetY / (double)height * viewportHeight;
+  ray.origin.raw[0] = (double)offsetX * pixelSizeX;
+  ray.origin.raw[1] = (double)offsetY * pixelSizeY;
 
   memcpy(&ray.direction, &ray.origin, sizeof(vec3));
   ray.direction.raw[2] -= cameraZ;
 
-  sphere_t sphere = {
-    .origin = {{0.0, 0.0, -4.0}},
-    .radius = 2.0,
-  };
+  vec3 n, p;
+  material_t *material;
+  memset(output, 0, sizeof(vec3));
+  for(size_t i = 0; i < raysPerBounce; i++) {
+    ray_t new_ray;
+    memcpy(&new_ray, &ray, sizeof(ray_t));
 
-  vec3 lightLocation = {{-3.0, 3.0, 2.0}};
+    new_ray.direction.raw[0] += pixelSizeX + (i * pixelSizeX / (double)raysPerBounce);
+    new_ray.direction.raw[1] += pixelSizeY + (i * pixelSizeY / (double)raysPerBounce);
+    vec3_normalise(&new_ray.direction, &new_ray.direction);
 
-  double t = ray_sphere(&ray, &sphere);
-  vec3 p;
-  vec3_mul(&p, &ray.direction, t);
-  vec3_add(&p, &p, &ray.origin);
-
-  vec3 n;
-  vec3_sub(&n, &p, &sphere.origin);
-  vec3_normalise(&n, &n);
-
-  if(t >= 0) {
-    illuminate(output, &p, &lightLocation, &n);
-  } else
-    memset(output, 0, sizeof(vec3));
+    double t = ray_hit(&new_ray, &n, &p, &material);
+    if(t >= 0) {
+      vec3 contribution;
+      illuminate(&contribution, &p, &n, ray_maxDepth);
+      vec3_add(output, output, &contribution);
+    }
+  }
 }
 
 double get_dt(void) {
@@ -271,6 +462,7 @@ static void draw_frame(wayland_state *state) {
   close(shm_fd);
 
   typedef pixel PixelBuffer[height][width];
+  wl_surface_attach(state->surface, buffer, 0, 0);
   for(size_t y = 0; y < height; y++)
     for(size_t x = 0; x < width; x++) {
       vec3 colour;
@@ -286,7 +478,6 @@ static void draw_frame(wayland_state *state) {
       (*(PixelBuffer *)pool_data)[height - y - 1][x] =
         0xff000000 | (r << 16) | (g << 8) | b;
     }
-  wl_surface_attach(state->surface, buffer, 0, 0);
   wl_surface_damage(state->surface, 0, 0, UINT32_MAX, UINT32_MAX);
   wl_surface_commit(state->surface);
 

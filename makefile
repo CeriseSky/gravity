@@ -11,7 +11,7 @@ OUTPUT_DIRS:=$(PREFIX) \
 
 CC:=gcc
 CFLAGS:=-Wall -Werror -Wpedantic -std=gnu23 -I$(INCLUDE) -g -O3 \
-        -MMD -MP -ffast-math
+        -MMD -MP -ffast-math -Wno-strict-aliasing
 
 LD:=gcc
 LDFLAGS:=-lwayland-client -lm
