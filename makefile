@@ -14,7 +14,7 @@ CFLAGS:=-Wall -Werror -Wpedantic -std=gnu23 -I$(INCLUDE) -g -O3 \
         -MMD -MP
 
 LD:=gcc
-LDFLAGS:=
+LDFLAGS:=-lwayland-client -lm
 
 SOURCES:=$(wildcard $(SRC)/*.c)
 OBJS:=$(patsubst $(SRC)/%.c,$(TMP)/%.o,$(SOURCES))
