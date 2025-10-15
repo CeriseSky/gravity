@@ -14,10 +14,7 @@
 #define E_FATAL "[FATAL] - "
 
 constexpr size_t width = 500;
-constexpr size_t height = 500;
-
-constexpr size_t ray_maxDepth = 3;
-constexpr size_t raysPerBounce = 5;
+constexpr size_t height = width;
 
 typedef union {
   double raw[3];
@@ -67,270 +64,13 @@ void vec3_mul3(vec3 *result, const vec3 *a, const vec3 *b) {
     result->raw[i] = a->raw[i] * b->raw[i];
 }
 
-typedef struct {
-  vec3 origin;
-  vec3 direction;
-} ray_t;
-
-typedef struct {
-  double brightness;
-  vec3 colour;
-} material_t;
-
-typedef struct {
-  vec3 origin;
-  double radius;
-  material_t material;
-} sphere_t;
-
-typedef struct {
-  vec3 origin;
-  vec3 normal;
-  material_t material;
-} plane_t;
-
-// returns distance ray travelled if hit, -1.0 otherwise
-double ray_sphere(const ray_t *ray, sphere_t *sphere) {
-  double a = vec3_dot(&ray->direction, &ray->direction);
-  double h = vec3_dot(&ray->direction, &ray->origin) -
-             vec3_dot(&ray->direction, &sphere->origin);
-  double c = vec3_dot(&ray->origin, &ray->origin)
-             +vec3_dot(&sphere->origin, &sphere->origin)
-             -2*vec3_dot(&ray->origin, &sphere->origin)
-             -sphere->radius*sphere->radius;
-
-  double discriminant = h*h - a*c;
-  if(discriminant < 0)
-    return -1.0;
-  return (-h - sqrt(discriminant))/a;
-}
-
-double ray_plane(const ray_t *ray, plane_t *plane) {
-  if(vec3_dot(&ray->direction, &plane->normal) > 0)
-    return -1.0;
-
-  double d = vec3_dot(&plane->normal, &plane->origin);
-  return (d - vec3_dot(&ray->origin, &plane->normal))/
-         vec3_dot(&ray->direction, &plane->normal);
-}
-
-sphere_t spheres[] = {
-  {
-    .origin = {{3.0, 0.0, -4.0}},
-    .radius = 1.0,
-    .material = {
-      .colour = {{1.0, 1.0, 1.0}},
-    },
-  },
-  {
-    .origin = {{-3.0, 0.0, -4.0}},
-    .radius = 1.0,
-    .material = {
-      .colour = {{1.0, 0.0, 0.0}},
-    }
-  },
-  {
-    .origin = {{0.0, 2.0, -4.0}},
-    .radius = 1.3,
-    .material = {
-      .colour = {{1.0, 1.0, 1.0}},
-      .brightness = 0.1,
-    },
-  },
-};
-constexpr size_t numSpheres = sizeof(spheres) / sizeof(sphere_t);
-
-plane_t planes[] = {
-  {
-    .origin = {{0.0, -5.0, 0.0}},
-    .normal = {{0.0, 1.0, 0.0}},
-    .material = {
-      .colour = {{1.0, 1.0, 1.0}},
-    }
-  },
-  {
-    .origin = {{0.0, 0.0, -10.0}},
-    .normal = {{0.0, 0.0, 1.0}},
-    .material = {
-      .colour = {{1.0, 1.0, 1.0}},
-    }
-  },
-  {
-    .origin = {{-5.0, 0.0, 0.0}},
-    .normal = {{1.0, 0.0, 0.0}},
-    .material = {
-      .colour = {{0.625, 0.1875, 0.1875}},
-    }
-  },
-  {
-    .origin = {{5.0, 0.0, 0.0}},
-    .normal = {{-1.0, 0.0, 0.0}},
-    .material = {
-      .colour = {{0.1875, 0.625, 0.1875}},
-    }
-  },
-  {
-    .origin = {{0.0, 5.0, 0.0}},
-    .normal = {{0.0, -1.0, 0.0}},
-    .material = {
-      .colour = {{1.0, 1.0, 1.0}},
-    },
-  },
-  {
-    .origin = {{0.0, 0.0, 5.0}},
-    .normal = {{0.0, 0.0, 1.0}},
-    .material = {
-      .colour = {{1.0, 1.0, 1.0}},
-    }
-  }
-};
-constexpr size_t numPlanes = sizeof(planes) / sizeof(plane_t);
-
-typedef enum {
-  T_SPHERE,
-  T_PLANE,
-} object_type;
-
-// returns -1.0 if the ray didn't hit anything
-double ray_hit(const ray_t *ray, vec3 *normalOut, vec3 *xOut,
-               material_t **materialOut) {
-  double t = -1.0;
-  size_t closest_index;
-  object_type closest_type;
-  for(size_t i = 0; i < numSpheres; i++) {
-    double t_i = ray_sphere(ray, &spheres[i]);
-    if((t_i < t || t < 0) && t_i >= 0) {
-      t = t_i;
-      closest_index = i;
-      closest_type = T_SPHERE;
-    }
-  }
-
-  for(size_t i = 0; i < numPlanes; i++) {
-    double t_i = ray_plane(ray, &planes[i]);
-    if((t_i < t || t < 0) && t_i >= 0) {
-      t = t_i;
-      closest_index = i;
-      closest_type = T_PLANE;
-    }
-  }
-
-  if(t < 0.0)
-    return -1.0;
-
-  vec3_mul(xOut, &ray->direction, t);
-  vec3_add(xOut, xOut, &ray->origin);
-
-  switch(closest_type) {
-    case T_SPHERE:
-      vec3_sub(normalOut, xOut, &spheres[closest_index].origin);
-      vec3_normalise(normalOut, normalOut);
-      *materialOut = &spheres[closest_index].material;
-      break;
-    case T_PLANE:
-      memcpy(normalOut, &planes[closest_index].normal, sizeof(vec3));
-      *materialOut = &planes[closest_index].material;
-      break;
-    default:
-      return -1.0;
-  }
-
-  return t;
-}
-
-// returns 0.0 <= x < 1.0
-double frand() {
-  static double seed = 0.523;
-  seed = sin(seed) * 43758.5453;
-  return fmod(seed, 1.0);
-}
-
-void illuminate(vec3 *restrict output, const vec3 *x,
-                const vec3 *normal, size_t depth) {
-  //static vec3 lightColour = {{1.0, 1.0, 1.0}};
-  memset(output, 0, sizeof(vec3));
-
-  if(depth == 0)
-    return;
-
-  ray_t ray = {};
-  memcpy(&ray.origin, x, sizeof(vec3));
-
-  vec3 p, n;
-  material_t *material;
-  for(size_t i = 0; i < raysPerBounce; i++) {
-    ray_t new_ray;
-    memcpy(&new_ray, &ray, sizeof(ray_t));
-
-    new_ray.direction.raw[0] = (frand() - 0.5) * 2;
-    new_ray.direction.raw[1] = (frand() - 0.5) * 2;
-    new_ray.direction.raw[2] = (frand() - 0.5) * 2;
-
-    double t = ray_hit(&new_ray, &n, &p, &material);
-    if(t >= 0) {
-      if(material->brightness > 0) {
-        memset(output, 0, sizeof(vec3));
-        vec3_offset(output, output, material->brightness);
-        vec3_mul3(output, output, &material->colour);
-        return;
-      }
-
-      vec3 contribution;
-      illuminate(&contribution, &p, &n, depth - 1);
-
-      vec3_offset(&contribution, &contribution, material->brightness);
-      vec3_mul3(&contribution, &material->colour, &contribution);
-
-      vec3_add(output, output, &contribution);
-    }
-  }
-
-}
-
-// output is the colour of the pixel where each component
-// is 0.0 for no activation, and 1.0 for full brightness
-void render(size_t x, size_t y, vec3 *output) {
-  int offsetX = 2 * (x - width/2);
-  int offsetY = 2 * (y - height/2);
-
-  // like a "radius" of the view plane
-  // (i.e. the distance from the centre the the middle of an edge)
-  constexpr double fov = M_PI/2.0;
-
-  constexpr double viewportHeight = 0.5;
-  constexpr double viewportWidth = viewportHeight *
-    (double)width/(double)height;
-
-  double cameraZ = viewportWidth / tan(fov/2);
-
-  constexpr double pixelSizeX = 1.0 / (double)width * viewportWidth;
-  constexpr double pixelSizeY = 1.0 / (double)height * viewportHeight;
-
-  ray_t ray = {};
-  ray.origin.raw[0] = (double)offsetX * pixelSizeX;
-  ray.origin.raw[1] = (double)offsetY * pixelSizeY;
-
-  memcpy(&ray.direction, &ray.origin, sizeof(vec3));
-  ray.direction.raw[2] -= cameraZ;
-
-  vec3 n, p;
-  material_t *material;
-  memset(output, 0, sizeof(vec3));
-  for(size_t i = 0; i < raysPerBounce; i++) {
-    ray_t new_ray;
-    memcpy(&new_ray, &ray, sizeof(ray_t));
-
-    new_ray.direction.raw[0] += pixelSizeX + (i * pixelSizeX / (double)raysPerBounce);
-    new_ray.direction.raw[1] += pixelSizeY + (i * pixelSizeY / (double)raysPerBounce);
-    vec3_normalise(&new_ray.direction, &new_ray.direction);
-
-    double t = ray_hit(&new_ray, &n, &p, &material);
-    if(t >= 0) {
-      vec3 contribution;
-      illuminate(&contribution, &p, &n, ray_maxDepth);
-      vec3_add(output, output, &contribution);
-    }
-  }
+void vec3_cross(vec3 *result, const vec3 *a, const vec3 *b) {
+  result->raw[0] = a->raw[1] * b->raw[2] -
+                   a->raw[2] * b->raw[1];
+  result->raw[1] = a->raw[2] * b->raw[0] -
+                   a->raw[0] * b->raw[2];
+  result->raw[2] = a->raw[0] * b->raw[1] -
+                   a->raw[1] * b->raw[0];
 }
 
 double get_dt(void) {
@@ -445,8 +185,129 @@ static const struct wl_buffer_listener buffer_listener = {
   .release = buffer_release,
 };
 
-static void draw_frame(wayland_state *state) {
-  typedef uint32_t pixel;
+typedef uint32_t pixel;
+typedef pixel PixelBuffer[height][width];
+void set_pixel(PixelBuffer buf, size_t x, size_t y, vec3 *colour) {
+  if(x >= height || y >= height)
+    return;
+
+  constexpr double srgb2rgb_power = 1.0/2.2;
+  uint8_t r = colour->col.r >= 1.0 ? 255 : colour->col.r < 0 ? 0 :
+    (uint8_t)(256.0 * pow(colour->col.r, srgb2rgb_power));
+  uint8_t g = colour->col.g >= 1.0 ? 255 : colour->col.g < 0 ? 0 :
+    (uint8_t)(256.0 * pow(colour->col.g, srgb2rgb_power));
+  uint8_t b = colour->col.b >= 1.0 ? 255 : colour->col.b < 0 ? 0 :
+    (uint8_t)(256.0 * pow(colour->col.b, srgb2rgb_power));
+
+  buf[height - y - 1][x] = 0xff000000 | (r << 16) | (g << 8)| b;
+}
+
+double distance(double x1, double y1, double x2, double y2) {
+  return sqrt((x2-x1)*(x2-x1) + (y2-y1)*(y2-y1));
+}
+
+typedef struct {
+  double x, y;
+} vec2;
+
+typedef struct {
+  double posX, posY;
+  double v_x, v_y;
+  double mass, r;
+  double force_x, force_y;
+
+  vec2 *positions;
+  size_t numPositions;
+} Circle;
+
+void render(PixelBuffer buf, double dt) {
+  /*
+  constexpr double warpSpeed = 10;
+  dt *= warpSpeed;
+  */
+
+  constexpr double metres = (double)width / 20; // pixels per metre
+  constexpr double k_gravity = 0.000000000066743;
+  [[maybe_unused]] constexpr double v_light = 299792458.0 * metres;
+
+  constexpr size_t circle2_pos_size = 200;
+  static vec2 circle2_pos[circle2_pos_size] = {};
+
+  static Circle circles[] = {
+    {
+      (double)width/2, (double)height/2,
+      0.0, 0.0,
+      .mass = 800'000'000'000.0, 22.4,
+      0.0, 0.0,
+      nullptr, 1,
+    },
+    {
+      9*metres, 2*metres,
+      -40.0*metres, 0.0,
+      .mass = 400'000'000.0, 0.5,
+      0.0, 0.0,
+      circle2_pos, circle2_pos_size,
+    },
+  };
+
+  //constexpr double a_earth = -9.81 * metres;
+  //constexpr double a_sun = -274 * metres;
+
+  vec3 defaultCol = {{0.015, 0.01, 0.02}};
+  vec3 white = {{1.0, 1.0, 1.0}};
+  for(int y = 0; y < height; y++)
+    for(int x = 0; x < width; x++) {
+      set_pixel(buf, x, y, &defaultCol);
+      for(int i = 0; i < sizeof(circles)/sizeof(Circle); i++)
+        if(distance(x, y, circles[i].posX, circles[i].posY) - circles[i].r <= 0.001 )
+          set_pixel(buf, x, y, &white);
+    }
+
+  /*
+  //constexpr double k_friction = 0; // superglue walls!
+  //constexpr double k_friction = 0.2; // grippy walls
+  //constexpr double k_friction = 0.88; // realistic walls
+  constexpr double k_friction = 0.99; // very slippery walls
+  //constexpr double k_friction = 1.0; // perfect walls
+
+  */
+
+  for(int i = 0; i < sizeof(circles)/sizeof(Circle); i++) {
+    circles[i].v_x += circles[i].force_x / circles[i].mass * dt;
+    circles[i].v_y += circles[i].force_y / circles[i].mass * dt;
+    circles[i].posX += circles[i].v_x * dt;
+    circles[i].posY += circles[i].v_y * dt;
+    circles[i].force_x = 0;
+    circles[i].force_y = 0;
+
+    constexpr double k_friction = 1.0;
+    if(width - circles[i].posX <= circles[i].r ||
+       circles[i].posX <= circles[i].r) {
+      circles[i].v_x *= -k_friction;
+      circles[i].v_y *= k_friction;
+      circles[i].posX = (width - circles[i].posX <= circles[i].r) ?
+                        (width - circles[i].r) : circles[i].r;
+    }
+    if(height - circles[i].posY <= circles[i].r ||
+       circles[i].posY <= circles[i].r) {
+      circles[i].v_x *= k_friction;
+      circles[i].v_y *= -k_friction;
+      circles[i].posY = (width - circles[i].posY <= circles[i].r) ?
+                        (width - circles[i].r) : circles[i].r;
+    }
+
+    for(int j = 0; j < sizeof(circles)/sizeof(Circle); j++) {
+      if(j == i) continue;
+      double r = distance(circles[i].posX, circles[i].posY,
+                          circles[j].posX, circles[j].posY);
+      double magnitude = k_gravity * circles[i].mass * circles[j].mass / r*r;
+      circles[i].force_x += magnitude * (circles[j].posX - circles[i].posX);
+      circles[i].force_y += magnitude * (circles[j].posY - circles[i].posY);
+    }
+  }
+}
+
+static void draw_frame(wayland_state *state, double dt) {
   constexpr size_t shm_pool_size = width * height * sizeof(pixel);
 
   int shm_fd = allocate_shm_file(shm_pool_size);
@@ -461,24 +322,9 @@ static void draw_frame(wayland_state *state) {
   wl_shm_pool_destroy(pool);
   close(shm_fd);
 
-  typedef pixel PixelBuffer[height][width];
-  wl_surface_attach(state->surface, buffer, 0, 0);
-  for(size_t y = 0; y < height; y++)
-    for(size_t x = 0; x < width; x++) {
-      vec3 colour;
-      render(x, y, &colour);
-      constexpr double srgb2rgb_power = 1.0/2.2;
-      uint8_t r = colour.col.r >= 1.0 ? 255 : colour.col.r < 0 ? 0 :
-        (uint8_t)(256.0 * pow(colour.col.r, srgb2rgb_power));
-      uint8_t g = colour.col.g >= 1.0 ? 255 : colour.col.g < 0 ? 0 :
-        (uint8_t)(256.0 * pow(colour.col.g, srgb2rgb_power));
-      uint8_t b = colour.col.b >= 1.0 ? 255 : colour.col.b < 0 ? 0 :
-        (uint8_t)(256.0 * pow(colour.col.b, srgb2rgb_power));
+  render(*(PixelBuffer *)pool_data, dt);
 
-      (*(PixelBuffer *)pool_data)[height - y - 1][x] =
-        0xff000000 | (r << 16) | (g << 8) | b;
-    }
-  wl_surface_damage(state->surface, 0, 0, UINT32_MAX, UINT32_MAX);
+  wl_surface_attach(state->surface, buffer, 0, 0);
   wl_surface_commit(state->surface);
 
   munmap(pool_data, shm_pool_size);
@@ -487,7 +333,6 @@ static void draw_frame(wayland_state *state) {
 
 static void xdg_surface_configure(void * data, struct xdg_surface *self,
                                   uint32_t serial) {
-  draw_frame(data);
   xdg_surface_ack_configure(self, serial);
 }
 static const struct xdg_surface_listener xdg_surface_listener = {
@@ -564,7 +409,7 @@ int main() {
   size_t numFrames = 0;
   while(wl_display_roundtrip(display) != -1 &&
         state.running) {
-    draw_frame(&state);
+    draw_frame(&state, dt);
 
     pollTime += dt;
     if(pollTime >= pollTimeLimit) {

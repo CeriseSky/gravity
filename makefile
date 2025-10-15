@@ -1,4 +1,4 @@
-APP_NAME:=raytracer
+APP_NAME:=gravity
 
 SRC:=src
 INCLUDE:=include
